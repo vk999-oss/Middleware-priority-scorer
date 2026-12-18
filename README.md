@@ -1,6 +1,6 @@
 # Middleware Priority Scorer
 
-**Live demo:** https://vk999-oss.github.io/middleware-priority-scorer/
+**Live demo:** https://vk999-oss.github.io/Middleware-priority-scorer/
 
 A planning tool for middleware teams. You load a system inventory, and the tool shows what to upgrade, automate or move to containers first, with the reason for every score.
 
