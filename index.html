@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Middleware priority scorer</title>
+<meta name="claude:search" content="A planning tool that loads a system inventory from a sample file, a CSV file or pasted rows, and ranks middleware systems by what to upgrade, automate or move to containers first. Adjust the weights, open a system to see and edit its score, follow an MQ message to SWIFT with checks for each part, and read a 90-day plan built from the ranking. White page with ultramarine score bars and sample data.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#f1f1f6);--soft:light-dark(#5a5c68,#a9abba);--line:light-dark(#d9dae2,#2d2f42);--fill:light-dark(#f1f1f5,#191b2a);--blue:light-dark(#1d2bd8,#8e98ff);--on:light-dark(#fff,#0d0e18);--bad:light-dark(#b3172b,#ff8b96);--f1:light-dark(#1d2bd8,#8e98ff);--f2:light-dark(#c2334a,#ff8b96);--f3:light-dark(#e0a100,#f2c34a);--f4:light-dark(#2b8f9c,#5fc6d2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+main,header{max-width:1200px;margin:auto;padding:0 max(16px,3vw)}
+h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;line-height:1.1;margin:0}h1{font-size:clamp(32px,5vw,46px)}h2{font-size:28px}h3{font-size:17px;margin:0}
+p{margin:0;max-width:68ch}small,.s{font-size:14px;color:var(--soft)}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:6px 12px}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}a{color:var(--blue)}code{font-size:14px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{padding-top:32px;display:grid;gap:10px}
+#kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 24px;margin-top:14px;border-top:1px solid var(--ink);padding-top:12px}
+#kpi b{display:block;font:500 34px/1.1 Georgia,"Times New Roman",serif}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-top:20px}nav a{flex:none;padding:12px 14px;text-decoration:none;color:var(--soft);border-bottom:3px solid transparent}nav a[aria-current]{color:var(--ink);font-weight:600;border-color:var(--blue)}
+main{padding-block:26px 60px}#load{display:grid;gap:6px;margin-top:12px;font-size:15px;font-weight:600}#prog{height:6px;background:var(--fill)}#prog i{display:block;height:100%;width:0;background:var(--blue)}section{display:grid;gap:22px}
+@media(max-width:640px){#kpi{grid-template-columns:1fr 1fr}}
+</style>
+<header><h1>Middleware priority scorer</h1>
+<p>Ranks what to upgrade, automate or move to containers first, and shows the reason for every score.</p>
+<small>Works offline: no outside fonts, servers or calls. Vendor support dates are real, checked December 2026.</small>
+<div id="kpi"></div><div id="load" hidden><div id="prog"><i></i></div><span id="lm" role="status"></span></div>
+<nav class="scroll" aria-label="Views"><a href="#ranking">Ranked work</a><a href="#mq-swift">MQ and SWIFT</a><a href="#plan">90-day plan</a><a href="#rules">Scoring rules</a></nav></header>
+<main>
+<style>#start{display:grid;gap:18px;border-top:4px solid var(--blue);padding-top:22px}.primary{background:var(--blue);color:var(--on);border-color:var(--blue);font-weight:600}input[type=file]{padding:9px}#start ol{margin:0;padding-left:20px;display:grid;gap:6px}</style>
+<section id="start" hidden><h2>Load an inventory to score</h2><p>Start with the sample file of 14 fictional systems, choose a CSV file, or paste rows. Everything is calculated in this browser, and nothing is sent anywhere.</p>
+<div class="tools"><button id="ls" class="primary">Load sample file</button><label for="file">Choose a CSV file<input type="file" id="file" accept=".csv,text/csv,text/plain"></label></div>
+<details><summary>Paste rows instead</summary><p class="s" style="margin-bottom:8px">Use the header shown. Automation is none, partial or full; local files is yes or no.</p><textarea id="csv" aria-label="Inventory rows"></textarea><div class="tools" style="margin-top:8px"><button id="pl">Score these rows</button></div></details>
+<span id="csvm" class="s" role="status"></span>
+<ol class="s"><li>Each row is one system: name, product, version, servers, impact 1 to 5, incidents in 90 days, manual hours a month, automation, local files.</li><li>Scores, next steps and the 90-day plan fill in as each row loads.</li><li>Your data stays in this browser until you choose Load other data.</li></ol></section>
+<style>
+.two{grid-template-columns:270px 1fr;gap:34px;align-items:start}aside{display:grid;gap:16px}
+.pre{display:flex;flex-wrap:wrap;gap:6px}.pre button{font-size:14px}
+.w label{display:flex;justify-content:space-between;font-size:15px}.w i,.k i{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:2px}input[type=range]{width:100%;padding:0;border:0;min-height:32px;accent-color:var(--blue)}
+#list{border-top:1px solid var(--ink)}.row{display:grid;grid-template-columns:52px minmax(0,1.1fr) minmax(0,1fr) 150px;gap:14px;align-items:center;width:100%;text-align:left;border:0;border-radius:0;padding:12px 6px}.it{border-bottom:1px solid var(--line)}.row:hover,.it.on{background:var(--fill)}
+.n{font:500 30px/1 Georgia,"Times New Roman",serif}.bar{display:flex;gap:2px;height:18px}.bar i{display:block;height:100%}.row strong{display:block;font-weight:600}.act{font-size:14px;font-weight:600;color:var(--blue)}
+.det{padding:4px 12px 20px;display:grid;gap:16px}.det table{border-collapse:collapse;width:100%;font-size:15px}.det td{padding:7px 4px;border-top:1px solid var(--line)}.det td:last-child{text-align:right;font-weight:600;white-space:nowrap}
+.ed{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.ed label{font-size:14px;display:grid;gap:4px;align-content:end}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.tools label{display:grid;gap:4px;font-size:14px}
+textarea{width:100%;min-height:130px;font:14px/1.5 ui-monospace,monospace}details summary{cursor:pointer;min-height:44px;padding-top:10px;font-weight:600}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+@media(max-width:640px){.row{grid-template-columns:44px 1fr;gap:6px 10px}.row .bar,.row .act{grid-column:2}}
+</style>
+<section id="v-ranking"><div class="two" style="display:grid">
+<aside><h3>What matters most?</h3><div class="pre" id="pre"></div><div id="weights"></div><small>The bar colors on the right match these four factors.</small>
+<div class="w"><label for="save"><span>Manual hours automation removes</span><b id="saveV"></b></label><input type="range" id="save" min="10" max="90" step="5"><small>This is an assumption. Replace it with a measured figure after the first pilot.</small></div></aside>
+<div style="display:grid;gap:16px"><div class="tools"><label for="q">Search<input id="q" type="search" placeholder="Name or product"></label><label for="fa">Next step<select id="fa"></select></label><button id="undo">Undo</button><button id="reset">Load other data</button></div>
+<div id="list"></div>
+</div></div></section>
+
+<style>
+#path{display:grid;grid-template-columns:repeat(8,minmax(112px,1fr));gap:18px;padding:6px 4px 12px}#path button{position:relative;min-height:84px;background:var(--fill);border:0;font-size:14px;font-weight:600;padding:8px}#path button[aria-pressed=true]{background:var(--blue);color:var(--on)}#path button:not(:last-child)::after{content:"";position:absolute;right:-15px;top:50%;width:9px;height:9px;border:solid var(--ink);border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)}
+#side{display:flex;flex-wrap:wrap;gap:8px}#side button[aria-pressed=true]{background:var(--blue);color:var(--on)}
+#part{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px;border-top:1px solid var(--ink);padding-top:14px}#part div{display:grid;gap:4px;align-content:start}
+.q{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:6px 24px;border-top:1px solid var(--line);padding:14px 0}.q ul{margin:0;padding-left:18px}.red{color:var(--bad);font-weight:600}
+.cal{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:26px}.cal b{display:block;font:500 30px/1.15 Georgia,"Times New Roman",serif;color:var(--blue)}
+@media(max-width:640px){.q{grid-template-columns:1fr}}
+</style>
+<section id="v-mq-swift"><div><h2>How a payment message reaches SWIFT</h2><p class="s" style="margin-top:8px">Select a part to see its job, what goes wrong and how to check it. This is a typical layout; real sites differ.</p></div>
+<div class="scroll"><div id="path"></div></div><div id="side"></div><div id="part" aria-live="polite"></div>
+<div><h2>Queue managers that need attention</h2><p class="s" style="margin:8px 0 14px">Sample readings, worst first.</p><div id="qms"></div></div>
+<div><h2>SWIFT dates to plan around</h2><div class="cal" id="cal" style="margin-top:16px"></div></div></section>
+
+<style>#steps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}#steps>div{border-top:4px solid var(--blue);padding-top:12px;display:grid;gap:10px;align-content:start}#steps ul{margin:0;padding-left:18px;display:grid;gap:8px}@media(max-width:760px){#steps{grid-template-columns:1fr}}
+.k{display:grid;gap:0}.k div{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:6px 24px;border-top:1px solid var(--line);padding:12px 0}@media(max-width:560px){.k div{grid-template-columns:1fr}}</style>
+<section id="v-plan"><div><h2 id="ph"></h2><p style="margin-top:10px" id="pp"></p></div><div id="steps"></div><div class="tools"><button id="copy">Copy plan as text</button><span id="cm" class="s" role="status"></span></div></section>
+<section id="v-rules"><h2>Every score follows these rules</h2><p>Each factor is scored from 0 to 10, multiplied by its weight, and the total is shown out of 100. There is no machine learning, so an engineer can challenge any number.</p><div class="k" id="rules"></div>
+<div><h3>Support dates used</h3><div class="k" id="sup" style="margin-top:10px"></div></div></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),DAY=864e5;
+const now=new Date();now.setHours(0,0,0,0);const D=(y,m,d)=>new Date(y,m-1,d),left=d=>Math.round((d-now)/DAY),fmt=d=>d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
+const F=[['impact','Business impact'],['support','Support status'],['inc','Repeat incidents'],['hrs','Manual hours']];
+const P={'Balanced':[3,3,2,2],'Risk first':[4,5,3,1],'Save time first':[1,2,3,5]};
+// date = end of standard support; ext = paid or extended cover exists after it
+const S={'IBM MQ 9.2':{d:D(2025,9,30),ext:1,u:'https://www.ibm.com/support/pages/node/6251277'},'IBM MQ 9.3':{d:D(2027,9,30),ext:1,u:'https://www.ibm.com/support/pages/ibm-mq93x'},'IBM MQ 9.4':{t:'Supported, no end date announced',u:'https://www.ibm.com/support/pages/ibm-mq94x'},'Tomcat 8.5':{d:D(2024,3,31),u:'https://tomcat.apache.org/tomcat-85-eol.html'},'Tomcat 9.0':{d:D(2027,3,31),u:'https://tomcat.apache.org/tomcat-9.0.x-eos.html'},'Tomcat 10.1':{t:'Supported, no end date announced',u:'https://tomcat.apache.org/whichversion.html'},'JBoss EAP 7.4':{d:D(2025,6,30),ext:1,u:'https://access.redhat.com/node/7148907'},'JBoss EAP 8':{t:'Supported',u:'https://access.redhat.com/support/policy/updates/jboss_notes'},'WebSphere 8.5.5':{t:'Supported, no planned end date',u:'https://www.ibm.com/support/pages/node/873142'},'WebSphere 9.0.5':{t:'Supported, no planned end date',u:'https://www.ibm.com/support/pages/node/873142'},'Liberty current':{t:'Supported, continuous delivery',u:'https://www.ibm.com/support/pages/node/873142'}};
+const HEAD='name,product,version,servers,impact,incidents,hours,automation,localfiles';
+const SAMPLE=`Client portal,Tomcat,8.5,8,4,5,18,none,no
+Wire payments hub,IBM MQ,9.2,6,5,4,14,partial,yes
+SWIFT gateway queue managers,IBM MQ,9.3,4,5,2,10,none,yes
+SWIFT interface servers,SWIFT,vendor release,4,5,1,9,none,yes
+Settlement reports,WebSphere,8.5.5,6,4,3,12,partial,yes
+Trade confirmations,Liberty,current,6,4,1,4,full,no
+Reference data API,Tomcat,9.0,10,3,2,11,partial,no
+Internal admin tools,Tomcat,9.0,4,2,1,7,none,no
+Fee calculation,JBoss EAP,7.4,4,4,3,9,none,no
+Document service,JBoss EAP,8,4,3,1,3,full,yes
+Price cache,Tomcat,10.1,8,4,0,2,full,no
+Billing batch,WebSphere,9.0.5,4,3,2,10,partial,yes
+Internal messaging,IBM MQ,9.4,6,3,1,5,partial,yes
+Notification service,Liberty,current,4,2,4,3,partial,no`;
+const num=(v,a,b)=>Math.min(b,Math.max(a,Number(v)||0));
+const parse=t=>t.replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(l=>l.trim()&&!/^name\s*,/i.test(l)).map(l=>{const c=l.split(',').map(x=>x.trim());if(c.length<8||!c[0])throw l;return{name:c[0],product:c[1],version:c[2],servers:num(c[3],0,9999),impact:num(c[4],1,5),inc:num(c[5],0,999),hrs:num(c[6],0,9999),auto:/^(full|partial)$/i.test(c[7])?c[7].toLowerCase():'none',files:/^y/i.test(c[8]||'')}});
+const toCSV=r=>HEAD+'\n'+r.map(x=>[x.name,x.product,x.version,x.servers,x.impact,x.inc,x.hrs,x.auto,x.files?'yes':'no'].join(',')).join('\n');
+let st={rows:[],w:[...P.Balanced],save:50,open:'',part:0},hist=[],busy=0;
+
+const sup=r=>{const s=S[r.product+' '+r.version];if(!s)return{v:3,t:'Support date not on file. Ask the vendor.',unk:1};if(!s.d)return{v:1,t:s.t};const n=left(s.d),f=fmt(s.d);
+ if(n<0)return s.ext?{v:8,t:`Standard support ended ${f}. Extended cover is available.`,end:1}:{v:10,t:`Support ended ${f}`,end:1};
+ return{v:n<=180?6:n<=365?4:1,t:`Support ends ${f}, in ${n} days`,soon:n<=180}};
+const ready=r=>{const p=r.product;if(/swift/i.test(p))return['Leave for now','Critical, tightly controlled, and tied to what the vendor supports.'];
+ if(/MQ/.test(p))return['Leave for now','MQ can run on OpenShift, but stored messages need persistent storage and tested failover first.'];
+ const b=[];if(sup(r).end)b.push('upgrade to a supported version');if(/^WebSphere/.test(p))b.push('move the application to Liberty');if(r.files)b.push('move local files to shared storage');if(r.auto=='none')b.push('script the build');
+ return b.length?['Needs work','First: '+b.join('; ')+'.']:['Ready','Supported, scripted and keeps no local files.']};
+const act=r=>{const s=sup(r);if(s.end||s.soon)return'Upgrade';if(r.auto!='full'&&r.hrs>=9)return'Automate';if(r.inc>=4)return'Find root cause';if(ready(r)[0]=='Ready')return'Move to OpenShift';return r.auto!='full'?'Automate later':'Keep and monitor'};
+const why={Upgrade:'Support has ended or ends within 180 days. Script the upgrade in Ansible so the next one is repeatable.',Automate:'It is supported, but it still takes 9 or more manual hours a month.','Find root cause':'Four or more incidents in 90 days. Fix the cause before changing the platform.','Move to OpenShift':'Nothing is blocking a container move.','Automate later':'Low manual effort today, so it can wait.','Keep and monitor':'Supported, scripted and stable.'};
+const score=r=>{const f=[r.impact*2,sup(r).v,Math.min(10,r.inc*2),Math.min(10,r.hrs/2)],t=st.w.reduce((a,b)=>a+b,0)||1,p=f.map((x,i)=>x*st.w[i]/t*10);return{f,p,n:Math.round(p.reduce((a,b)=>a+b,0))}};
+const ranked=()=>st.rows.map(r=>({r,s:score(r)})).sort((a,b)=>b.s.n-a.s.n||b.r.impact-a.r.impact);
+const saved=r=>r.auto=='full'?0:r.hrs*st.save/100;
+const pilots=()=>ranked().filter(x=>x.r.impact<5&&x.r.auto!='full'&&/^(Upgrade|Automate)$/.test(act(x.r))).slice(0,2).map(x=>x.r);
+const h1=n=>String(Math.round(n*10)/10);
+const keep=()=>{hist.push(JSON.stringify(st.rows));hist=hist.slice(-30)};
+const store=()=>{try{localStorage.setItem('mps2',JSON.stringify(st))}catch{}};
+
+const kpi=()=>{const R=st.rows,p=pilots();$('kpi').innerHTML=[[R.length,`systems on ${R.reduce((a,r)=>a+r.servers,0)} servers`],[R.filter(r=>sup(r).end).length,'past standard support'],[h1(R.reduce((a,r)=>a+r.hrs,0)),'manual hours a month'],[h1(p.reduce((a,r)=>a+saved(r),0)),'hours a month the first pilots could free']].map(([a,b])=>`<div><b>${a}</b><small>${b}</small></div>`).join('')};
+const weights=()=>{$('weights').innerHTML=F.map(([k,l],i)=>`<div class="w"><label for="w${i}"><span><i style="background:var(--f${i+1})"></i>${l}</span><b>${st.w[i]}</b></label><input type="range" id="w${i}" min="0" max="5" value="${st.w[i]}"></div>`).join('');$('save').value=st.save;$('saveV').textContent=st.save+'%'};
+const reason=(r,i)=>[`Impact ${r.impact} of 5`,sup(r).t,`${r.inc} in the last 90 days`,`${h1(r.hrs)} hours a month`][i];
+const detail=(r,s)=>{const c=ready(r),a=act(r),ix=st.rows.indexOf(r);return`<div class="det"><p><b>${a}.</b> ${why[a]}</p><table><tbody>${F.map(([k,l],i)=>`<tr><td>${l}</td><td>${E(reason(r,i))}</td><td>${h1(s.p[i])} pts</td></tr>`).join('')}</tbody></table><p><b>Containers: ${c[0].toLowerCase()}.</b> ${c[1]}</p>
+<div class="ed" data-ix="${ix}"><label for="e1">Impact, 1 to 5<input id="e1" data-k="impact" type="number" min="1" max="5" value="${r.impact}"></label><label for="e2">Incidents, 90 days<input id="e2" data-k="inc" type="number" min="0" value="${r.inc}"></label><label for="e3">Manual hours a month<input id="e3" data-k="hrs" type="number" min="0" value="${r.hrs}"></label><label for="e4">Automation<select id="e4" data-k="auto">${['none','partial','full'].map(o=>`<option ${o==r.auto?'selected':''}>${o}</option>`).join('')}</select></label></div></div>`};
+const list=()=>{const q=$('q').value.toLowerCase(),a=$('fa').value,L=ranked().filter(({r})=>(r.name+r.product+r.version).toLowerCase().includes(q)&&(!a||act(r)==a));
+$('list').innerHTML=L.map(({r,s})=>`<div class="it ${st.open==r.name?'on':''}"><button class="row" data-n="${E(r.name)}" aria-expanded="${st.open==r.name}"><span class="n">${s.n}</span><span><strong>${E(r.name)}</strong><small>${E(r.product)} ${E(r.version)}, ${r.servers} servers</small></span><span class="bar" aria-hidden="true">${s.p.map((p,i)=>`<i style="width:${p}%;background:var(--f${i+1})"></i>`).join('')}</span><span class="act">${act(r)}</span></button>${st.open==r.name?detail(r,s):''}</div>`).join('')||'<p style="padding:20px 0">No system matches. Clear the search or choose another next step.</p>';$('undo').disabled=!hist.length};
+
+const PARTS=[['Application','Puts the payment on a queue and carries on. It does not wait for SWIFT to answer.','Wrong queue name, no authority, or the application is connected to the standby side.','DISPLAY CONN(*) TYPE(CONN) APPLTAG USERID CHANNEL'],
+['Remote queue definition','A signpost, not a real queue. It names the target queue, the target queue manager and the transmission queue.','It points to the wrong queue manager after a failover or rebuild.','DISPLAY QREMOTE(PAY.OUT) RNAME RQMNAME XMITQ'],
+['Transmission queue','Holds messages until the channel sends them to the other queue manager.','Depth keeps growing. That usually means the channel is down or slow.','DISPLAY QLOCAL(GWQM) USAGE CURDEPTH'],
+['Sender channel','Moves messages from the transmission queue across the network, normally with TLS.','Status is RETRYING: network, listener, or certificate problem at either end.','DISPLAY CHSTATUS(PAYQM.TO.GWQM) STATUS SUBSTATE'],
+['Listener and receiver channel','The listener waits on a port, often 1414. The receiver channel takes the messages in.','Listener not started after a patch, or a message sequence number mismatch.','DISPLAY LSSTATUS(*) STATUS PORT'],
+['Gateway local queue','A real queue on the gateway queue manager where the message is stored.','Queue full, or no application has it open for reading.','DISPLAY QSTATUS(SWIFT.IN) CURDEPTH IPPROCS OPPROCS'],
+['SWIFT interface','Reads the queue, checks and signs the message, and sends it over the secure SWIFT connection.','Format rejected, or an operator or security step is waiting. The SWIFT application team leads here.','Check the interface software: message status and connection state'],
+['SWIFT network','Validates the message and returns an ACK (accepted) or a NAK (rejected).','A NAK means SWIFT rejected the message. MQ did its job, so look at the content and format.','Match the ACK or NAK to the original payment'],
+['Queue manager','Owns the queues, channels and logs. Applications connect to it, not to a queue directly.','Stopped, or running on the wrong node after a failover.','dspmq -x -o all'],
+['Logs','Record persistent messages so they survive a crash. Circular logs support restart; linear logs also allow media recovery.','The log disk fills up and the queue manager stops.','DISPLAY QMSTATUS LOGPATH CURRLOG'],
+['Dead-letter queue','Where MQ puts messages it cannot deliver. Each carries a header with the reason code.','Depth above zero on a payment path. Read the reason, fix it, then replay with care to avoid duplicates.','DISPLAY QMGR DEADQ']];
+const parts=()=>{const b=(p,i)=>`<button data-p="${i}" aria-pressed="${st.part==i}">${p[0]}</button>`;$('path').innerHTML=PARTS.slice(0,8).map(b).join('');$('side').innerHTML='<span class="s" style="align-self:center">Behind every step:</span>'+PARTS.slice(8).map((p,i)=>b(p,i+8)).join('');const p=PARTS[st.part];$('part').innerHTML=`<div><h3>${p[0]}</h3><p>${p[1]}</p></div><div><h3>What goes wrong</h3><p>${p[2]}</p></div><div><h3>First check</h3><code>${E(p[3])}</code></div>`};
+const Q=[{n:'PAYQM1',v:'9.2',dlq:7,ch:'RETRYING',cert:21,age:340,ha:1},{n:'GWQM1',v:'9.3',dlq:0,ch:'RUNNING',cert:44,age:4,ha:1},{n:'GWQM2',v:'9.3',dlq:2,ch:'RUNNING',cert:190,age:6,ha:1},{n:'OPSQM1',v:'9.4',dlq:0,ch:'RUNNING',cert:260,age:3,ha:0},{n:'OPSQM2',v:'9.4',dlq:0,ch:'RUNNING',cert:260,age:2,ha:1}];
+const qms=()=>{$('qms').innerHTML=Q.map(q=>{const f=[];const s=sup({product:'IBM MQ',version:q.v});if(q.ch!='RUNNING')f.push([5,`Channel is ${q.ch}. Check the listener, network and certificate.`]);if(q.dlq)f.push([4,`${q.dlq} messages on the dead-letter queue. Read the reason codes before replaying.`]);if(q.age>60)f.push([3,`Oldest message has waited ${q.age} seconds.`]);if(q.cert<=30)f.push([4,`Certificate expires in ${q.cert} days. Raise the change now.`]);else if(q.cert<=60)f.push([2,`Certificate expires in ${q.cert} days. Book the renewal.`]);if(s.end)f.push([3,s.t]);if(!q.ha)f.push([2,'No failover partner.']);return{q,f:f.sort((a,b)=>b[0]-a[0]),t:f.reduce((a,x)=>a+x[0],0)}}).sort((a,b)=>b.t-a.t).map(({q,f})=>`<div class="q"><div><h3>${q.n}</h3><small>IBM MQ ${q.v}</small></div>${f.length?`<ul>${f.map(x=>`<li class="${x[0]>3?'red':''}">${x[1]}</li>`).join('')}</ul>`:'<p>No findings.</p>'}</div>`).join('')};
+const cal=()=>{const n=left(D(2027,6,12));$('cal').innerHTML=[[n>0?n+' days':'In effect','Deferred Standards Release 2026','June 12, 2027. Covers MT messages outside Category 1, plus ISO 20022 securities, funds, tracker and investigations messages.','https://www.swift.com/insights/news/swift-accepts-community-request-extend-structured-address-migration-iso-20022-payment-messages'],['To be confirmed','Cross-border payment changes','Postponed from November 2026, including the structured address rule. Check SWIFT for the new date.','https://www.swift.com/insights/news/swift-accepts-community-request-extend-structured-address-migration-iso-20022-payment-messages'],['July to December','Yearly security attestation','Each SWIFT user confirms its controls every year, backed by an independent assessment. Patching and access evidence come from the server team.','https://www.deloitte.com/ca/en/Industries/consumer/perspectives/swift-csp-compliance.html']].map(c=>`<div><b>${c[0]}</b><h3>${c[1]}</h3><p>${c[2]}</p><a href="${c[3]}">Source</a></div>`).join('')};
+
+const planData=()=>{const p=pilots(),top=ranked()[0]?.r;return[['Days 1 to 30: listen and collect',['Meet each engineer and learn the work in progress.','Collect the server inventory, incident tickets and upcoming changes.','Ask how work is prioritized today, and reuse what already works.']],['Days 31 to 60: score together',[`Score one group of systems and correct the results with the engineers.${top?` Today ${top.name} ranks first.`:''}`,'Agree the order of work with the manager and application owners.','Review shared on-call tickets for repeat problems and missing runbooks.']],['Days 61 to 90: deliver and measure',[...p.map(r=>`${act(r)}: ${r.name} (${r.product} ${r.version}), scripted with Ansible. Estimate: ${h1(saved(r))} hours a month freed.`),'Measure the hours actually saved and replace the estimate.','Show the results and propose the next items.']]]};
+const plan=()=>{const p=pilots();$('ph').textContent=p.length?'Start with '+p.map(r=>r.name).join(' and '):'No pilot qualifies yet';$('pp').textContent='The first pilots are the highest-scoring systems that need an upgrade or automation and are not rated 5 for impact. The team proves the method there before touching wires or SWIFT.';$('steps').innerHTML=planData().map(([t,l])=>`<div><h3>${t}</h3><ul>${l.map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`).join('')};
+$('rules').innerHTML=[['1','Business impact','Impact rating from 1 to 5, doubled.'],['2','Support status','Ended: 10. Ended with extended cover available: 8. Ends within 180 days: 6. Within a year: 4. Date not on file: 3. Otherwise: 1.'],['3','Repeat incidents','Two points for each incident in the last 90 days, up to 10.'],['4','Manual hours','One point for every two hours a month, up to 10.']].map(r=>`<div><b><i style="background:var(--f${r[0]})"></i>${r[1]}</b><span>${r[2]}</span></div>`).join('')+[['Container readiness','Rated separately, because being ready to move does not make a system urgent.'],['Next step','The first rule that fits wins: upgrade, automate, find root cause, move to OpenShift, automate later, keep.'],['First pilots','Never a system rated 5 for impact.'],['Not measured here','Engineer workload, licence cost and change freezes. Add those through discussion before committing to an order.']].map(r=>`<div><b>${r[0]}</b><span>${r[1]}</span></div>`).join('');
+$('sup').innerHTML=Object.keys(S).map(k=>{const i=k.lastIndexOf(' ');return`<div><b>${k}</b><span>${sup({product:k.slice(0,i),version:k.slice(i+1)}).t} <a href="${S[k].u}">Source</a></span></div>`}).join('');
+
+const all=()=>{kpi();list();plan();show();store()},full=()=>{weights();parts();all()};
+const show=()=>{const v=['ranking','mq-swift','plan','rules'].includes(location.hash.slice(1))?location.hash.slice(1):'ranking',e=!st.rows.length&&!busy;$('start').hidden=!e;$('kpi').hidden=e;for(const s of document.querySelectorAll('main>section[id^=v-]'))s.hidden=e||s.id!='v-'+v;for(const a of document.querySelectorAll('nav a'))a.hash=='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')};
+$('pre').innerHTML=Object.keys(P).map(k=>`<button>${k}</button>`).join('');$('fa').innerHTML='<option value="">All</option>'+Object.keys(why).map(k=>`<option>${k}</option>`).join('');
+$('pre').onclick=e=>{const p=P[e.target.textContent];if(p){st.w=[...p];weights();all()}};
+$('weights').oninput=e=>{const i=+e.target.id[1];st.w[i]=+e.target.value;e.target.previousElementSibling.lastElementChild.textContent=st.w[i];all()};
+$('save').oninput=e=>{st.save=+e.target.value;$('saveV').textContent=st.save+'%';all()};
+$('q').oninput=$('fa').onchange=list;
+$('list').onclick=e=>{const b=e.target.closest('.row');if(b){const n=b.dataset.n;st.open=st.open==n?'':n;list();store();[...document.querySelectorAll('.row')].find(x=>x.dataset.n==n)?.focus({preventScroll:true})}};
+$('list').onchange=e=>{const k=e.target.dataset.k;if(!k)return;const r=st.rows[e.target.closest('.ed').dataset.ix];keep();r[k]=k=='auto'?e.target.value:num(e.target.value,k=='impact'?1:0,k=='impact'?5:9999);const id=e.target.id;all();$(id)?.focus({preventScroll:true})};
+$('undo').onclick=()=>{if(hist.length&&!busy){st.rows=JSON.parse(hist.pop());all()}};
+const stream=(r,label)=>{keep();busy=1;st.rows=[];st.open='';$('csvm').textContent='';$('load').hidden=false;$('prog').hidden=false;if(location.hash!='#ranking')location.hash='ranking';const slow=!matchMedia('(prefers-reduced-motion: reduce)').matches;let i=0;
+ const step=()=>{st.rows.push(r[i++]);$('prog').firstElementChild.style.width=i/r.length*100+'%';$('lm').textContent=`Scoring ${i} of ${r.length} systems from ${label}`;all();if(i<r.length)setTimeout(step,slow?140:0);else{busy=0;st.open=ranked()[0].r.name;all();$('lm').textContent=`${r.length} systems scored from ${label}.`;setTimeout(()=>{$('prog').hidden=true},700)}};step()};
+const tryLoad=(t,label)=>{try{const r=parse(t);if(!r.length)throw'';if(new Set(r.map(x=>x.name)).size<r.length){$('csvm').textContent='Two rows share a name. Give each system its own name.';return}stream(r,label)}catch(l){$('csvm').textContent=typeof l=='string'&&l?'Could not read this row: '+l:'No rows found. Add at least one row under the header.'}};
+$('ls').onclick=()=>tryLoad(SAMPLE,'the sample file');
+$('pl').onclick=()=>tryLoad($('csv').value,'pasted rows');
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)f.text().then(t=>tryLoad(t,f.name),()=>{$('csvm').textContent='That file could not be read.'})};
+$('reset').onclick=()=>{if(busy)return;keep();st.rows=[];st.open='';$('load').hidden=true;$('q').value='';$('fa').value='';all();scrollTo(0,0);$('ls').focus()};
+for(const i of['path','side'])$(i).onclick=e=>{const b=e.target.closest('[data-p]');if(b){st.part=+b.dataset.p;parts();store();document.querySelector(`[data-p="${st.part}"]`).focus({preventScroll:true})}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(planData().map(([t,l])=>t+'\n'+l.map(x=>'- '+x).join('\n')).join('\n\n'));$('cm').textContent='Plan copied.'}catch{$('cm').textContent='Copy was blocked. Select the text instead.'}};
+addEventListener('hashchange',show);
+const boot=d=>{let s=d?.st;if(!s)try{s=JSON.parse(localStorage.getItem('mps2'))}catch{}if(s?.rows&&s.w?.length==4)st={...st,...s};$('csv').value=d?.csv??HEAD+'\n';full();qms();cal();show()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({st,csv:$('csv').value}));hot?.ready?hot.ready(boot):boot(hot?.data);
+}</script></body></html>
